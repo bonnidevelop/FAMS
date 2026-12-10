@@ -1,0 +1,137 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  FINANCE_MANAGER
+  FINANCE_EXECUTIVE
+}
+
+enum DepreciationMethod {
+  STRAIGHT_LINE
+}
+
+enum AssetStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  DISPOSED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  role         Role     @default(FINANCE_EXECUTIVE)
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  createdCategories AssetCategory[] @relation("CategoryCreator")
+  createdAssets     Asset[]         @relation("AssetCreator")
+  approvedAssets    Asset[]         @relation("AssetApprover")
+  recordedDisposals AssetDisposal[] @relation("DisposalRecorder")
+  auditLogs         AuditLog[]      @relation("AuditPerformer")
+
+  @@map("users")
+}
+
+model AssetCategory {
+  id                     Int      @id @default(autoincrement())
+  name                   String   @unique
+  description            String?
+  defaultUsefulLifeYears Int      @map("default_useful_life_years")
+  createdById            Int      @map("created_by_id")
+  createdAt              DateTime @default(now()) @map("created_at")
+
+  createdBy User    @relation("CategoryCreator", fields: [createdById], references: [id])
+  assets    Asset[]
+
+  @@map("asset_categories")
+}
+
+model Asset {
+  id                 Int                @id @default(autoincrement())
+  assetCode          String             @unique @map("asset_code")
+  name               String
+  categoryId         Int                @map("category_id")
+  purchaseDate       DateTime           @map("purchase_date") @db.Date
+  capitalizationDate DateTime           @map("capitalization_date") @db.Date
+  purchaseCost       Decimal            @map("purchase_cost") @db.Decimal(15, 2)
+  residualValue      Decimal            @map("residual_value") @db.Decimal(15, 2)
+  usefulLifeYears    Int                @map("useful_life_years")
+  depreciationMethod DepreciationMethod @default(STRAIGHT_LINE) @map("depreciation_method")
+  status             AssetStatus        @default(PENDING)
+  rejectionReason    String?            @map("rejection_reason")
+  createdById        Int                @map("created_by_id")
+  approvedById       Int?               @map("approved_by_id")
+  approvedAt         DateTime?          @map("approved_at")
+  createdAt          DateTime           @default(now()) @map("created_at")
+  updatedAt          DateTime           @updatedAt @map("updated_at")
+
+  category              AssetCategory          @relation(fields: [categoryId], references: [id])
+  createdBy             User                   @relation("AssetCreator", fields: [createdById], references: [id])
+  approvedBy            User?                  @relation("AssetApprover", fields: [approvedById], references: [id])
+  depreciationSchedules DepreciationSchedule[]
+  disposal              AssetDisposal?
+
+  @@index([categoryId])
+  @@index([status])
+  @@map("assets")
+}
+
+model DepreciationSchedule {
+  id                      Int     @id @default(autoincrement())
+  assetId                 Int     @map("asset_id")
+  periodNumber            Int     @map("period_number")
+  periodYear              Int     @map("period_year")
+  periodMonth             Int     @map("period_month")
+  depreciationAmount      Decimal @map("depreciation_amount") @db.Decimal(15, 2)
+  accumulatedDepreciation Decimal @map("accumulated_depreciation") @db.Decimal(15, 2)
+  netBookValue            Decimal @map("net_book_value") @db.Decimal(15, 2)
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, periodYear, periodMonth])
+  @@index([assetId, periodNumber])
+  @@map("depreciation_schedules")
+}
+
+model AssetDisposal {
+  id            Int      @id @default(autoincrement())
+  assetId       Int      @unique @map("asset_id")
+  disposalDate  DateTime @map("disposal_date") @db.Date
+  saleValue     Decimal  @map("sale_value") @db.Decimal(15, 2)
+  nbvAtDisposal Decimal  @map("nbv_at_disposal") @db.Decimal(15, 2)
+  gainLoss      Decimal  @map("gain_loss") @db.Decimal(15, 2)
+  remarks       String?
+  recordedById  Int      @map("recorded_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  asset      Asset @relation(fields: [assetId], references: [id])
+  recordedBy User  @relation("DisposalRecorder", fields: [recordedById], references: [id])
+
+  @@map("asset_disposals")
+}
+
+model AuditLog {
+  id            Int      @id @default(autoincrement())
+  entityType    String   @map("entity_type")
+  entityId      Int      @map("entity_id")
+  action        String
+  oldValues     Json?    @map("old_values")
+  newValues     Json?    @map("new_values")
+  performedById Int      @map("performed_by_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  performedBy User @relation("AuditPerformer", fields: [performedById], references: [id])
+
+  @@index([entityType, entityId])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
